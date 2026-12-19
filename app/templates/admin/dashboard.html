@@ -1,15 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Admin &amp; Analytics Dashboard — QuerySense AI{% endblock %}
 {% block content %}
+{% set is_company_admin = session.get('role') == 'company_admin' %}
 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
     <div>
-        <h1 style="margin-bottom:0.2rem;">Company Admin &amp; Analytics Dashboard</h1>
+        <h1 style="margin-bottom:0.2rem;">{% if is_company_admin %}Company Admin &amp; Analytics Dashboard{% else %}Department Manager Dashboard{% endif %}</h1>
         <p class="muted" style="margin:0;">Metrics computed live from Neon PostgreSQL records.</p>
     </div>
     <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
         <a class="btn" href="/api/v1/analytics/export.csv">Export CSV Report</a>
+        {% if is_company_admin %}
         <button type="button" class="secondary" onclick="runOutbox()">Process Email Outbox</button>
         <button type="button" class="secondary" onclick="runSlaCheck()">Run SLA Check</button>
+        {% endif %}
     </div>
 </div>
 
@@ -26,6 +29,7 @@
     </section>
 </div>
 
+{% if is_company_admin %}
 <div class="grid-2">
     <section class="card">
         <h2>Departments &amp; Employees</h2>
@@ -61,12 +65,15 @@
         </form>
     </section>
 </div>
+{% endif %}
 
-<div class="grid-2">
+<div class="{% if is_company_admin %}grid-2{% endif %}">
+    {% if is_company_admin %}
     <section class="card">
         <h2>Notification Outbox &amp; Email Delivery Logs</h2>
         <div id="email-logs-box" class="muted">Loading...</div>
     </section>
+    {% endif %}
     <section class="card">
         <h2>Audit Logs</h2>
         <div id="audit-logs-box" class="muted">Loading...</div>
@@ -102,13 +109,16 @@ async function loadDashboard() {
         document.getElementById("kpi-grid").innerHTML = `<div class="card"><p class="muted">${escapeHtml(err.message)} — <a href="/login">Sign in as Company Admin or Manager</a>.</p></div>`;
     }
 
-    try {
-        const logs = await apiRequest("/api/v1/notifications/logs");
-        document.getElementById("email-logs-box").innerHTML = logs.length
-            ? `<table><tr><th>Event</th><th>Recipient</th><th>Status</th><th>Attempts</th></tr>` +
-              logs.map(l => `<tr><td>${escapeHtml(l.event_type)}</td><td>${escapeHtml(l.recipient_email)}</td><td>${statusBadge(l.status)}</td><td>${l.attempt_count}</td></tr>`).join("") + `</table>`
-            : "<p class='muted'>No notification events yet.</p>";
-    } catch {}
+    const emailLogsBox = document.getElementById("email-logs-box");
+    if (emailLogsBox) {
+        try {
+            const logs = await apiRequest("/api/v1/notifications/logs");
+            emailLogsBox.innerHTML = logs.length
+                ? `<table><tr><th>Event</th><th>Recipient</th><th>Status</th><th>Attempts</th></tr>` +
+                  logs.map(l => `<tr><td>${escapeHtml(l.event_type)}</td><td>${escapeHtml(l.recipient_email)}</td><td>${statusBadge(l.status)}</td><td>${l.attempt_count}</td></tr>`).join("") + `</table>`
+                : "<p class='muted'>No notification events yet.</p>";
+        } catch {}
+    }
 
     try {
         const audits = await apiRequest("/api/v1/notifications/audit-logs");
@@ -135,7 +145,8 @@ async function runSlaCheck() {
     } catch (err) { showAlert(err.message, "err"); }
 }
 
-document.getElementById("dept-form").addEventListener("submit", async (e) => {
+const deptForm = document.getElementById("dept-form");
+if (deptForm) deptForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
         await apiRequest("/api/v1/departments/", {
@@ -148,7 +159,8 @@ document.getElementById("dept-form").addEventListener("submit", async (e) => {
     } catch (err) { showAlert(err.message, "err"); }
 });
 
-document.getElementById("emp-form").addEventListener("submit", async (e) => {
+const empForm = document.getElementById("emp-form");
+if (empForm) empForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
         await apiRequest("/api/v1/auth/employees", {
@@ -165,7 +177,8 @@ document.getElementById("emp-form").addEventListener("submit", async (e) => {
     } catch (err) { showAlert(err.message, "err"); }
 });
 
-document.getElementById("kb-form").addEventListener("submit", async (e) => {
+const kbForm = document.getElementById("kb-form");
+if (kbForm) kbForm.addEventListener("submit", async (e) => {
     e.preventDefault();
     try {
         await apiRequest("/api/v1/kb/", {

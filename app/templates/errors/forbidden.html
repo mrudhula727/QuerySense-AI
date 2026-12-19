@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Access Denied — QuerySense AI{% endblock %}
+{% block content %}
+<section class="card" style="max-width: 600px; margin: 2rem auto; text-align: center;">
+    <h1>Access Denied</h1>
+    <p class="muted">
+        Your current role (<code>{{ current_role }}</code>) does not have permission to access <strong>{{ page_name }}</strong>.
+    </p>
+    <p>This area is restricted to authorized roles only.</p>
+    <div style="margin-top: 1.25rem;">
+        <a class="btn" href="{{ home_url }}">Go to My Portal</a>
+    </div>
+</section>
+{% endblock %}

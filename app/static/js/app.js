@@ -24,8 +24,18 @@ async function apiRequest(path, options = {}) {
         ? (options.headers || {})
         : { "Content-Type": "application/json", ...(options.headers || {}) };
     const response = await fetch(path, { ...options, headers });
-    const data = await response.json();
-    if (!response.ok || !data.success) {
+    let data = null;
+    const contentType = response.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+        data = await response.json();
+    } else {
+        const text = await response.text();
+        if (!response.ok) {
+            throw new Error(`Request failed (${response.status}): ${text.slice(0, 120) || response.statusText}`);
+        }
+        throw new Error("Unexpected non-JSON response from server.");
+    }
+    if (!response.ok || !data || !data.success) {
         const msg = data?.error?.message || `Request failed (${response.status})`;
         throw new Error(msg);
     }
@@ -47,14 +57,21 @@ async function loadSessionHeader() {
         const user = await apiRequest("/api/v1/auth/me");
         window.CURRENT_USER = user;
         if (user && pill) {
-            pill.innerHTML = `<span>${escapeHtml(user.full_name)} (${escapeHtml(user.role)} · ${escapeHtml(user.tenant_code)})</span>
-                <button class="small secondary" id="logout-btn">Logout</button>`;
+            pill.innerHTML = `<span>${escapeHtml(user.full_name)} (${escapeHtml(user.role)} · ${escapeHtml(user.tenant_code || "PLATFORM")})</span>
+                <button type="button" class="small secondary" id="logout-btn">Logout</button>`;
             pill.classList.remove("hidden");
             if (loginLink) loginLink.classList.add("hidden");
             document.getElementById("logout-btn").addEventListener("click", async () => {
-                await apiRequest("/api/v1/auth/logout", { method: "POST" });
-                window.location.href = "/login";
+                try {
+                    await apiRequest("/api/v1/auth/logout", { method: "POST" });
+                    window.location.href = "/login";
+                } catch (err) {
+                    showAlert(err.message || "Logout failed. Please try again.", "err");
+                }
             });
+        } else {
+            if (pill) pill.classList.add("hidden");
+            if (loginLink) loginLink.classList.remove("hidden");
         }
         return user;
     } catch {

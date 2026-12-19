@@ -44,6 +44,7 @@ input, select, textarea { width: 100%; padding: 0.55rem 0.7rem; margin-top: 0.25
 textarea { min-height: 90px; resize: vertical; }
 button, .btn { background: var(--primary); color: #fff; border: 0; padding: 0.55rem 1rem; border-radius: 6px; cursor: pointer; font: inherit; font-weight: 600; font-size: 0.9rem; display: inline-block; text-decoration: none; }
 button:hover, .btn:hover { background: var(--primary-dark); }
+button:disabled { opacity: 0.65; cursor: not-allowed; }
 button.secondary, .btn.secondary { background: #4b5563; }
 button.danger { background: var(--danger); }
 button.small { padding: 0.35rem 0.7rem; font-size: 0.82rem; }
@@ -64,6 +65,8 @@ th, td { text-align: left; padding: 0.6rem 0.5rem; border-bottom: 1px solid var(
 th { color: var(--muted); font-weight: 600; }
 .list-item { border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; margin-bottom: 0.6rem; cursor: pointer; background: #fff; }
 .list-item:hover { border-color: var(--primary); }
+.demo-fill.selected { border-color: var(--primary); background: var(--ai-bg); }
+.demo-fill:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .note-internal { background: #fffbeb; border-left: 4px solid var(--warn); padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; border-radius: 4px; }
 .note-public { background: #f9fafb; border-left: 4px solid var(--primary); padding: 0.6rem 0.8rem; margin-bottom: 0.5rem; border-radius: 4px; }
 .muted { color: var(--muted); font-size: 0.86rem; }

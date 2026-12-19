@@ -14,10 +14,52 @@ def test_health_endpoint(client):
 
 
 def test_web_views_render(client):
-    """All frontend portal HTML routes should render HTTP 200."""
-    for path in ("/", "/login", "/agent", "/admin", "/platform"):
+    """Web portals must be separated by authority and redirect guests to login."""
+    assert client.get("/login").status_code == 200
+    for path in ("/", "/agent", "/admin", "/platform"):
         resp = client.get(path)
-        assert resp.status_code == 200
+        assert resp.status_code == 302
+        assert "/login" in resp.headers["Location"]
+
+    # Customer can only access Customer Portal
+    with client.session_transaction() as sess:
+        sess["user_id"] = 1
+        sess["company_id"] = 1
+        sess["role"] = "customer"
+    assert client.get("/").status_code == 200
+    assert client.get("/agent").status_code == 403
+    assert client.get("/admin").status_code == 403
+    assert client.get("/platform").status_code == 403
+
+    # Support Agent can only access Agent Workspace
+    with client.session_transaction() as sess:
+        sess["user_id"] = 2
+        sess["company_id"] = 1
+        sess["role"] = "support_agent"
+    assert client.get("/agent").status_code == 200
+    assert client.get("/admin").status_code == 403
+    assert client.get("/platform").status_code == 403
+    assert client.get("/").status_code == 302
+
+    # Department Manager & Company Admin can access Admin Dashboard and Agent Workspace only
+    for role in ("department_manager", "company_admin"):
+        with client.session_transaction() as sess:
+            sess["user_id"] = 3
+            sess["company_id"] = 1
+            sess["role"] = role
+        assert client.get("/admin").status_code == 200
+        assert client.get("/agent").status_code == 200
+        assert client.get("/platform").status_code == 403
+
+    # Super Admin can only access Platform Admin Console
+    with client.session_transaction() as sess:
+        sess["user_id"] = 4
+        sess["company_id"] = None
+        sess["role"] = "super_admin"
+    assert client.get("/platform").status_code == 200
+    assert client.get("/admin").status_code == 403
+    assert client.get("/agent").status_code == 403
+    assert client.get("/").status_code == 302
 
 
 def test_protected_endpoints_require_auth_and_rbac(client):

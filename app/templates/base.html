@@ -7,15 +7,23 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}">
 </head>
 <body>
+    {% set current_role = session.get('role') %}
     <header class="topbar">
         <div class="container topbar-inner">
-            <a class="brand" href="/">QuerySense AI</a>
+            <a class="brand" href="{% if current_role == 'support_agent' %}/agent{% elif current_role in ['company_admin', 'department_manager'] %}/admin{% elif current_role == 'super_admin' %}/platform{% elif current_role == 'customer' %}/{% else %}/login{% endif %}">QuerySense AI</a>
             <nav class="nav-links">
+                {% if current_role == 'customer' %}
                 <a href="/">Customer Portal</a>
+                {% elif current_role == 'support_agent' %}
                 <a href="/agent">Agent Workspace</a>
+                {% elif current_role in ['department_manager', 'company_admin'] %}
                 <a href="/admin">Admin Dashboard</a>
+                <a href="/agent">Agent Workspace</a>
+                {% elif current_role == 'super_admin' %}
                 <a href="/platform">Platform Admin</a>
+                {% else %}
                 <a href="/login" id="nav-login-link">Sign In</a>
+                {% endif %}
             </nav>
             <div id="session-pill" class="session-pill hidden"></div>
         </div>
