@@ -10,6 +10,7 @@ def create_app(config_class: type[Config] = Config) -> Flask:
     """Create and configure the modular monolithic Flask application."""
     app = Flask(__name__)
     app.config.from_object(config_class)
+    app.url_map.strict_slashes = False
 
     register_blueprints(app)
     _register_error_handlers(app)

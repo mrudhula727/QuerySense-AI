@@ -6,7 +6,7 @@
 
 - [ ] `.env` created from `.env.example` and excluded from Git
 - [ ] Strong `SECRET_KEY` configured
-- [ ] Database user has least-privilege permissions on `querysense_ai`
+- [ ] Least-privilege Neon PostgreSQL role / credentials configured in `.env`
 - [ ] SMTP credentials configured outside source code
 - [ ] Only fictional demonstration data loaded (no real customer records)
 
@@ -26,4 +26,4 @@
 - [ ] Resolution outbox events processed by `workers/email_worker.py` and logged
 - [ ] Overdue SLA detection and escalation demonstrated via `workers/sla_worker.py`
 - [ ] Customer tracking & satisfaction feedback recorded
-- [ ] Analytics dashboard reflects live MySQL records
+- [ ] Analytics dashboard reflects live PostgreSQL records

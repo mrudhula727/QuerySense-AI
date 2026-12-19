@@ -1,4 +1,4 @@
-"""Base repository enforcing parameterized queries and tenant scoping (SRS NFR-3, NFR-4)."""
+"""Base repository enforcing parameterized PostgreSQL queries and tenant scoping (SRS NFR-3, NFR-4)."""
 
 from typing import Any
 from app.extensions import db_cursor
@@ -20,7 +20,13 @@ class BaseRepository:
             return list(cursor.fetchall())
 
     def execute(self, sql: str, params: tuple[Any, ...]) -> int:
-        """Execute a parameterized INSERT/UPDATE/DELETE and return lastrowid or rowcount."""
+        """Execute a parameterized INSERT/UPDATE/DELETE and return affected row count."""
         with db_cursor(commit=True) as cursor:
-            affected = cursor.execute(sql, params)
-            return cursor.lastrowid or affected
+            cursor.execute(sql, params)
+            return cursor.rowcount
+
+    def insert_returning(self, sql: str, params: tuple[Any, ...]) -> dict[str, Any] | None:
+        """Execute an INSERT ... RETURNING statement and return the inserted row."""
+        with db_cursor(commit=True) as cursor:
+            cursor.execute(sql, params)
+            return cursor.fetchone()

@@ -14,13 +14,17 @@
                 <a href="/">Customer Portal</a>
                 <a href="/agent">Agent Workspace</a>
                 <a href="/admin">Admin Dashboard</a>
-                <a href="/login">Login</a>
+                <a href="/platform">Platform Admin</a>
+                <a href="/login" id="nav-login-link">Sign In</a>
             </nav>
+            <div id="session-pill" class="session-pill hidden"></div>
         </div>
     </header>
     <main class="container main-content">
+        <div id="global-alert" class="alert hidden"></div>
         {% block content %}{% endblock %}
     </main>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    {% block scripts %}{% endblock %}
 </body>
 </html>

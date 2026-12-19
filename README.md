@@ -11,7 +11,7 @@ AI outputs are recommendations subject to human review. The system never autonom
 ## Technology Stack
 
 - **Backend:** Python 3, Flask (modular monolith)
-- **Database:** MySQL (parameterized queries, tenant-scoped access)
+- **Database:** PostgreSQL / Neon DB (parameterized queries, tenant-scoped access)
 - **Frontend:** HTML, CSS, JavaScript (Customer Portal, Agent Workspace, Admin Dashboard)
 - **Machine Learning:** Pandas, NumPy, Scikit-learn, Joblib (TF-IDF + Logistic Regression baseline, Linear SVM comparison)
 - **Email & Scheduling:** SMTP via database Notification Outbox and background workers
@@ -25,14 +25,14 @@ QuerySense-AI/
 │   ├── config.py               # Environment configuration loader
 │   ├── extensions.py           # Shared DB/app helpers
 │   ├── models/                 # Domain entity definitions
-│   ├── repositories/           # Parameterized, tenant-isolated MySQL data access
+│   ├── repositories/           # Parameterized, tenant-isolated PostgreSQL data access
 │   ├── routes/                 # Flask Blueprints (REST APIs & portal views)
 │   ├── security/               # Password hashing, RBAC, tenant isolation, audit, validation
 │   ├── services/               # Business services (ticket, priority, similarity, KB, SLA, email, analytics)
 │   ├── static/                 # CSS & JavaScript assets
 │   └── templates/              # HTML templates (auth, customer, agent, admin)
 ├── data/                       # Local dataset workspace (raw/processed gitignored)
-├── database/                   # MySQL schema, migrations, and fictional seed data
+├── database/                   # PostgreSQL (Neon DB) schema, migrations, and fictional seed data
 ├── docs/                       # SRS, interface contracts, dataset license, deployment checklist
 ├── ml/                         # Offline training, evaluation, and Joblib prediction interface
 ├── tests/                      # Unit, integration, tenant-isolation, and E2E tests
@@ -68,12 +68,12 @@ QuerySense-AI/
 4. **Configure environment variables**
    ```bash
    cp .env.example .env
-   # Edit .env with your MySQL and SMTP credentials (never commit .env)
+   # Edit .env with your Neon PostgreSQL DATABASE_URL and SMTP credentials (never commit .env)
    ```
 
-5. **Initialize MySQL database**
-   - Create database `querysense_ai` in MySQL.
-   - Apply `database/schema.sql` and optional fictional seed data from `database/seed.sql`.
+5. **Initialize Neon PostgreSQL database**
+   - Create a Neon project/database and copy its connection string into `DATABASE_URL` in `.env`.
+   - Apply `database/schema.sql` and optional fictional seed data from `database/seed.sql` (via Neon SQL Editor or `psql "$DATABASE_URL" -f database/schema.sql`).
 
 6. **Run the application**
    ```bash

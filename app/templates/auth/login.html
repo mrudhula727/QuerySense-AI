@@ -1,13 +1,143 @@
 {% extends "base.html" %}
-{% block title %}Login — QuerySense AI{% endblock %}
+{% block title %}Sign In — QuerySense AI{% endblock %}
 {% block content %}
-<section class="card">
-    <h1>Sign In</h1>
-    <p>Multi-tenant authentication for Customers, Agents, Managers, and Administrators.</p>
-    <form id="login-form">
-        <label>Email <input type="email" name="email" required></label>
-        <label>Password <input type="password" name="password" required></label>
-        <button type="submit">Sign In</button>
-    </form>
-</section>
+<div class="grid-2">
+    <section class="card">
+        <div class="tabs">
+            <button type="button" class="tab-btn active" data-tab="login-tab">Sign In</button>
+            <button type="button" class="tab-btn" data-tab="cust-tab">Customer Register</button>
+            <button type="button" class="tab-btn" data-tab="comp-tab">Register Company</button>
+        </div>
+
+        <form id="login-form" class="auth-panel" data-panel="login-tab">
+            <h2>Sign In</h2>
+            <label>Company Tenant Code <small class="muted">(leave blank for Platform Super Admin)</small>
+                <input type="text" id="login-tenant" placeholder="e.g. ACME or NOVA">
+            </label>
+            <label>Email <input type="email" id="login-email" required></label>
+            <label>Password <input type="password" id="login-password" required></label>
+            <button type="submit">Sign In</button>
+        </form>
+
+        <form id="cust-form" class="auth-panel hidden" data-panel="cust-tab">
+            <h2>Customer Registration</h2>
+            <label>Company Tenant Code <input type="text" id="cust-tenant" placeholder="e.g. ACME" required></label>
+            <label>Full Name <input type="text" id="cust-name" required></label>
+            <label>Email <input type="email" id="cust-email" required></label>
+            <label>Password (min 8 chars) <input type="password" id="cust-password" required minlength="8"></label>
+            <button type="submit">Create Customer Account</button>
+        </form>
+
+        <form id="comp-form" class="auth-panel hidden" data-panel="comp-tab">
+            <h2>Onboard New Company</h2>
+            <label>Tenant Code (2-20 chars) <input type="text" id="comp-code" placeholder="e.g. ORBIT" required></label>
+            <label>Company Name <input type="text" id="comp-name" required></label>
+            <label>Admin Full Name <input type="text" id="comp-admin-name" required></label>
+            <label>Admin Email <input type="email" id="comp-admin-email" required></label>
+            <label>Password (min 8 chars) <input type="password" id="comp-password" required minlength="8"></label>
+            <button type="submit">Create Company Workspace</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>Fictional Demo Accounts (SRS 2.5)</h2>
+        <p class="muted">Click any demo role below to pre-fill credentials (password: <code>DemoPass123!</code>).</p>
+        <div class="list-item demo-fill" data-tenant="ACME" data-email="customer@acme.demo" data-pass="DemoPass123!">
+            <strong>ACME Customer</strong> — <code>customer@acme.demo</code> (Tenant: <code>ACME</code>)
+        </div>
+        <div class="list-item demo-fill" data-tenant="ACME" data-email="agent@acme.demo" data-pass="DemoPass123!">
+            <strong>ACME Support Agent</strong> — <code>agent@acme.demo</code> (Tenant: <code>ACME</code>)
+        </div>
+        <div class="list-item demo-fill" data-tenant="ACME" data-email="admin@acme.demo" data-pass="DemoPass123!">
+            <strong>ACME Company Admin</strong> — <code>admin@acme.demo</code> (Tenant: <code>ACME</code>)
+        </div>
+        <div class="list-item demo-fill" data-tenant="NOVA" data-email="customer@nova.demo" data-pass="DemoPass123!">
+            <strong>NOVA Customer</strong> — <code>customer@nova.demo</code> (Tenant: <code>NOVA</code>)
+        </div>
+        <div class="list-item demo-fill" data-tenant="NOVA" data-email="agent@nova.demo" data-pass="DemoPass123!">
+            <strong>NOVA Support Agent</strong> — <code>agent@nova.demo</code> (Tenant: <code>NOVA</code>)
+        </div>
+        <div class="list-item demo-fill" data-tenant="" data-email="superadmin@querysense.demo" data-pass="DemoPass123!">
+            <strong>Platform Super Admin</strong> — <code>superadmin@querysense.demo</code>
+        </div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.querySelectorAll(".tab-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        document.querySelectorAll(".auth-panel").forEach(p => {
+            p.classList.toggle("hidden", p.dataset.panel !== target);
+        });
+    });
+});
+
+document.querySelectorAll(".demo-fill").forEach(card => {
+    card.addEventListener("click", () => {
+        document.getElementById("login-tenant").value = card.dataset.tenant;
+        document.getElementById("login-email").value = card.dataset.email;
+        document.getElementById("login-password").value = card.dataset.pass;
+    });
+});
+
+function redirectByRole(role) {
+    if (role === "customer") window.location.href = "/";
+    else if (role === "support_agent") window.location.href = "/agent";
+    else if (role === "super_admin") window.location.href = "/platform";
+    else window.location.href = "/admin";
+}
+
+document.getElementById("login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        const res = await apiRequest("/api/v1/auth/login", {
+            method: "POST",
+            body: JSON.stringify({
+                tenant_code: document.getElementById("login-tenant").value,
+                email: document.getElementById("login-email").value,
+                password: document.getElementById("login-password").value,
+            }),
+        });
+        redirectByRole(res.user.role);
+    } catch (err) { showAlert(err.message, "err"); }
+});
+
+document.getElementById("cust-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await apiRequest("/api/v1/auth/register", {
+            method: "POST",
+            body: JSON.stringify({
+                tenant_code: document.getElementById("cust-tenant").value,
+                full_name: document.getElementById("cust-name").value,
+                email: document.getElementById("cust-email").value,
+                password: document.getElementById("cust-password").value,
+            }),
+        });
+        window.location.href = "/";
+    } catch (err) { showAlert(err.message, "err"); }
+});
+
+document.getElementById("comp-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await apiRequest("/api/v1/auth/register-company", {
+            method: "POST",
+            body: JSON.stringify({
+                tenant_code: document.getElementById("comp-code").value,
+                company_name: document.getElementById("comp-name").value,
+                full_name: document.getElementById("comp-admin-name").value,
+                email: document.getElementById("comp-admin-email").value,
+                password: document.getElementById("comp-password").value,
+            }),
+        });
+        window.location.href = "/admin";
+    } catch (err) { showAlert(err.message, "err"); }
+});
+</script>
 {% endblock %}

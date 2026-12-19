@@ -4,6 +4,7 @@ import os
 from dotenv import load_dotenv
 
 load_dotenv()
+load_dotenv(".env.local", override=True)
 
 
 class Config:
@@ -13,12 +14,14 @@ class Config:
     APP_PORT = int(os.getenv("APP_PORT", "5000"))
     DEBUG = os.getenv("FLASK_ENV", "production") == "development"
 
-    # MySQL settings
+    # PostgreSQL / Neon DB settings
+    DATABASE_URL = os.getenv("DATABASE_URL", "")
     DB_HOST = os.getenv("DB_HOST", "localhost")
-    DB_PORT = int(os.getenv("DB_PORT", "3306"))
+    DB_PORT = int(os.getenv("DB_PORT", "5432"))
     DB_NAME = os.getenv("DB_NAME", "querysense_ai")
-    DB_USER = os.getenv("DB_USER", "querysense_user")
+    DB_USER = os.getenv("DB_USER", "postgres")
     DB_PASSWORD = os.getenv("DB_PASSWORD", "")
+    DB_SSLMODE = os.getenv("DB_SSLMODE", "require")
 
     # SMTP settings (SRS FR-5.9)
     SMTP_HOST = os.getenv("SMTP_HOST", "")

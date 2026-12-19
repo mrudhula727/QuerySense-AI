@@ -1,8 +1,187 @@
 {% extends "base.html" %}
-{% block title %}Admin Dashboard — QuerySense AI{% endblock %}
+{% block title %}Admin &amp; Analytics Dashboard — QuerySense AI{% endblock %}
 {% block content %}
-<section class="card">
-    <h1>Company Admin & Analytics Dashboard</h1>
-    <p>Manage departments, agents, SLA policies, knowledge base entries, notification logs, and real-time analytics.</p>
-</section>
+<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; margin-bottom:1rem;">
+    <div>
+        <h1 style="margin-bottom:0.2rem;">Company Admin &amp; Analytics Dashboard</h1>
+        <p class="muted" style="margin:0;">Metrics computed live from Neon PostgreSQL records.</p>
+    </div>
+    <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <a class="btn" href="/api/v1/analytics/export.csv">Export CSV Report</a>
+        <button type="button" class="secondary" onclick="runOutbox()">Process Email Outbox</button>
+        <button type="button" class="secondary" onclick="runSlaCheck()">Run SLA Check</button>
+    </div>
+</div>
+
+<div class="grid-4" id="kpi-grid"></div>
+
+<div class="grid-2" style="margin-top:1.25rem;">
+    <section class="card">
+        <h2>Department Volume</h2>
+        <div id="dept-analytics">Loading...</div>
+    </section>
+    <section class="card">
+        <h2>Agent Workload &amp; Performance</h2>
+        <div id="agent-analytics">Loading...</div>
+    </section>
+</div>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>Departments &amp; Employees</h2>
+        <form id="dept-form" style="margin-bottom:1rem;">
+            <label>New Department Name <input type="text" id="dept-name" required></label>
+            <label>Description <input type="text" id="dept-desc"></label>
+            <button type="submit">Create Department</button>
+        </form>
+        <form id="emp-form">
+            <h3>Add Staff Member</h3>
+            <label>Full Name <input type="text" id="emp-name" required></label>
+            <label>Email <input type="email" id="emp-email" required></label>
+            <label>Role
+                <select id="emp-role">
+                    <option value="support_agent">Support Agent</option>
+                    <option value="department_manager">Department Manager</option>
+                    <option value="company_admin">Company Admin</option>
+                </select>
+            </label>
+            <label>Password (min 8 chars) <input type="password" id="emp-pass" required minlength="8"></label>
+            <button type="submit">Create Employee</button>
+        </form>
+    </section>
+
+    <section class="card">
+        <h2>Knowledge Base Management</h2>
+        <form id="kb-form">
+            <label>Title <input type="text" id="kb-title" required></label>
+            <label>Category <input type="text" id="kb-cat" placeholder="e.g. Billing & Payments"></label>
+            <label>Content <textarea id="kb-content" required></textarea></label>
+            <label><input type="checkbox" id="kb-public" checked style="width:auto;"> Publicly visible to customers</label>
+            <button type="submit">Add KB Entry</button>
+        </form>
+    </section>
+</div>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>Notification Outbox &amp; Email Delivery Logs</h2>
+        <div id="email-logs-box" class="muted">Loading...</div>
+    </section>
+    <section class="card">
+        <h2>Audit Logs</h2>
+        <div id="audit-logs-box" class="muted">Loading...</div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadDashboard() {
+    try {
+        const data = await apiRequest("/api/v1/analytics/dashboard");
+        const s = data.summary || {};
+        document.getElementById("kpi-grid").innerHTML = `
+            <div class="kpi-card"><div class="kpi-label">Total Tickets</div><div class="kpi-value">${s.total_tickets ?? 0}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Open Tickets</div><div class="kpi-value">${s.open_tickets ?? 0}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Resolved</div><div class="kpi-value">${s.resolved_tickets ?? 0}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Overdue / Escalated</div><div class="kpi-value">${s.overdue_tickets ?? 0}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Avg 1st Response (min)</div><div class="kpi-value">${s.avg_first_response_minutes ?? "-"}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Avg Resolution (min)</div><div class="kpi-value">${s.avg_resolution_minutes ?? "-"}</div></div>
+            <div class="kpi-card"><div class="kpi-label">SLA Compliance</div><div class="kpi-value">${s.sla_compliance_pct !== null && s.sla_compliance_pct !== undefined ? s.sla_compliance_pct + "%" : "-"}</div></div>
+            <div class="kpi-card"><div class="kpi-label">Avg CSAT (${s.feedback_count ?? 0})</div><div class="kpi-value">${s.avg_csat ?? "-"}</div></div>
+        `;
+
+        document.getElementById("dept-analytics").innerHTML = `<table><tr><th>Department</th><th>Total</th><th>Open</th><th>Resolved</th></tr>` +
+            (data.departments || []).map(d => `<tr><td>${escapeHtml(d.department_name)}</td><td>${d.total_tickets}</td><td>${d.open_tickets}</td><td>${d.resolved_tickets}</td></tr>`).join("") +
+            `</table>`;
+
+        document.getElementById("agent-analytics").innerHTML = `<table><tr><th>Agent</th><th>Assigned</th><th>Active</th><th>Resolved</th></tr>` +
+            (data.agents || []).map(a => `<tr><td>${escapeHtml(a.agent_name)}</td><td>${a.total_assigned}</td><td>${a.active_tickets}</td><td>${a.resolved_tickets}</td></tr>`).join("") +
+            `</table>`;
+    } catch (err) {
+        document.getElementById("kpi-grid").innerHTML = `<div class="card"><p class="muted">${escapeHtml(err.message)} — <a href="/login">Sign in as Company Admin or Manager</a>.</p></div>`;
+    }
+
+    try {
+        const logs = await apiRequest("/api/v1/notifications/logs");
+        document.getElementById("email-logs-box").innerHTML = logs.length
+            ? `<table><tr><th>Event</th><th>Recipient</th><th>Status</th><th>Attempts</th></tr>` +
+              logs.map(l => `<tr><td>${escapeHtml(l.event_type)}</td><td>${escapeHtml(l.recipient_email)}</td><td>${statusBadge(l.status)}</td><td>${l.attempt_count}</td></tr>`).join("") + `</table>`
+            : "<p class='muted'>No notification events yet.</p>";
+    } catch {}
+
+    try {
+        const audits = await apiRequest("/api/v1/notifications/audit-logs");
+        document.getElementById("audit-logs-box").innerHTML = audits.length
+            ? `<table><tr><th>Action</th><th>Actor</th><th>Entity</th><th>Time</th></tr>` +
+              audits.slice(0, 15).map(a => `<tr><td><code>${escapeHtml(a.action)}</code></td><td>${escapeHtml(a.actor_name || "System")}</td><td>${escapeHtml(a.entity_type)} #${escapeHtml(a.entity_id || "")}</td><td class="muted">${escapeHtml(a.created_at)}</td></tr>`).join("") + `</table>`
+            : "<p class='muted'>No audit records yet.</p>";
+    } catch {}
+}
+
+async function runOutbox() {
+    try {
+        const res = await apiRequest("/api/v1/notifications/process-outbox", { method: "POST" });
+        showAlert(`Processed ${res.processed} pending email outbox event(s).`);
+        loadDashboard();
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+async function runSlaCheck() {
+    try {
+        const res = await apiRequest("/api/v1/notifications/run-sla-check", { method: "POST" });
+        showAlert(`SLA check completed: ${res.escalated} ticket(s) escalated.`);
+        loadDashboard();
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+document.getElementById("dept-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await apiRequest("/api/v1/departments/", {
+            method: "POST",
+            body: JSON.stringify({ name: document.getElementById("dept-name").value, description: document.getElementById("dept-desc").value }),
+        });
+        showAlert("Department created.");
+        e.target.reset();
+        loadDashboard();
+    } catch (err) { showAlert(err.message, "err"); }
+});
+
+document.getElementById("emp-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await apiRequest("/api/v1/auth/employees", {
+            method: "POST",
+            body: JSON.stringify({
+                full_name: document.getElementById("emp-name").value,
+                email: document.getElementById("emp-email").value,
+                role: document.getElementById("emp-role").value,
+                password: document.getElementById("emp-pass").value,
+            }),
+        });
+        showAlert("Employee created.");
+        e.target.reset();
+    } catch (err) { showAlert(err.message, "err"); }
+});
+
+document.getElementById("kb-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        await apiRequest("/api/v1/kb/", {
+            method: "POST",
+            body: JSON.stringify({
+                title: document.getElementById("kb-title").value,
+                category: document.getElementById("kb-cat").value,
+                content: document.getElementById("kb-content").value,
+                is_public: document.getElementById("kb-public").checked,
+            }),
+        });
+        showAlert("Knowledge Base entry added.");
+        e.target.reset();
+    } catch (err) { showAlert(err.message, "err"); }
+});
+
+document.addEventListener("DOMContentLoaded", loadDashboard);
+</script>
 {% endblock %}

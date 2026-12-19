@@ -1,8 +1,218 @@
 {% extends "base.html" %}
 {% block title %}Agent Workspace — QuerySense AI{% endblock %}
 {% block content %}
-<section class="card">
-    <h1>Agent Workspace</h1>
-    <p>Assigned and unassigned queues. AI category and priority suggestions are displayed separately from verified ticket fields for human review.</p>
-</section>
+<h1>Support Agent Workspace</h1>
+<div class="tabs">
+    <button type="button" class="tab-btn active" onclick="loadQueue('all', this)">All Company Tickets</button>
+    <button type="button" class="tab-btn" onclick="loadQueue('assigned', this)">My Assigned Queue</button>
+    <button type="button" class="tab-btn" onclick="loadQueue('unassigned', this)">Unassigned Queue</button>
+</div>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>Ticket Queue</h2>
+        <div id="agent-queue-list" class="muted">Loading tickets...</div>
+    </section>
+
+    <section class="card">
+        <h2>Ticket Inspection &amp; Human Review</h2>
+        <div id="agent-ticket-detail" class="muted">Select a ticket from the queue to inspect AI suggestions separately from verified data.</div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentQueue = "all";
+let currentTicketId = null;
+
+async function loadQueue(queue, btnEl) {
+    currentQueue = queue;
+    if (btnEl) {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btnEl.classList.add("active");
+    }
+    const listEl = document.getElementById("agent-queue-list");
+    try {
+        const tickets = await apiRequest(`/api/v1/tickets/?queue=${encodeURIComponent(queue)}`);
+        if (!tickets.length) {
+            listEl.innerHTML = "<p class='muted'>No tickets in this queue.</p>";
+            return;
+        }
+        listEl.innerHTML = tickets.map(t => `
+            <div class="list-item" onclick="openAgentTicket(${t.id})">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>${escapeHtml(t.ticket_code)}</strong>
+                    <span>${statusBadge(t.priority)} ${statusBadge(t.status)}</span>
+                </div>
+                <div>${escapeHtml(t.subject)}</div>
+                <div class="muted">Customer: ${escapeHtml(t.customer_name)} · Dept: ${escapeHtml(t.department_name || "Unassigned")} · Agent: ${escapeHtml(t.assigned_agent_name || "Unassigned")}</div>
+            </div>
+        `).join("");
+    } catch (err) {
+        listEl.innerHTML = `<p class="muted">${escapeHtml(err.message)} — <a href="/login">Sign in as Agent/Manager/Admin</a>.</p>`;
+    }
+}
+
+async function openAgentTicket(ticketId) {
+    currentTicketId = ticketId;
+    const el = document.getElementById("agent-ticket-detail");
+    try {
+        const [detail, depts, employees] = await Promise.all([
+            apiRequest(`/api/v1/tickets/${ticketId}`),
+            apiRequest("/api/v1/departments/"),
+            apiRequest("/api/v1/auth/employees"),
+        ]);
+        const t = detail.ticket;
+        const ai = detail.ai_suggestions || {};
+        const staff = employees.filter(u => u.role !== "customer" && u.is_active);
+
+        const simHtml = (detail.similar_complaints || []).map(s => `
+            <li><strong>${escapeHtml(s.ticket_code)}</strong> (${(s.similarity_score * 100).toFixed(1)}%): ${escapeHtml(s.subject)} [${escapeHtml(s.status)}]</li>
+        `).join("") || "<li class='muted'>No meaningful historical similarity match found.</li>";
+
+        const kbHtml = (detail.kb_recommendations || []).map(k => `
+            <li><strong>${escapeHtml(k.title)}</strong> (${escapeHtml(k.category || "")}) — ${escapeHtml(k.snippet)}</li>
+        `).join("") || "<li class='muted'>No matching KB entries.</li>";
+
+        const respHtml = (detail.responses || []).map(r => `
+            <div class="${r.is_internal_note ? "note-internal" : "note-public"}">
+                <strong>${escapeHtml(r.author_name)}</strong> ${r.is_internal_note ? "<span class='badge warn'>INTERNAL NOTE</span>" : ""}
+                <span class="muted">(${escapeHtml(r.created_at)})</span>
+                <div>${escapeHtml(r.body)}</div>
+            </div>
+        `).join("") || "<p class='muted'>No responses or notes yet.</p>";
+
+        const slaText = detail.sla
+            ? (detail.sla.paused ? "Paused (Waiting for Customer)" : (detail.sla.is_overdue ? "OVERDUE" : `${Math.floor(detail.sla.remaining_seconds / 60)} min remaining`))
+            : "No SLA target";
+
+        el.innerHTML = `
+            <div class="verified-box">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>Verified Ticket Information — ${escapeHtml(t.ticket_code)}</strong>
+                    <span>${statusBadge(t.status)} ${t.is_ai_verified ? "<span class='badge ok'>Human Verified</span>" : "<span class='badge warn'>Pending Review</span>"}</span>
+                </div>
+                <h3 style="margin-top:0.5rem;">${escapeHtml(t.subject)}</h3>
+                <p>${escapeHtml(t.description)}</p>
+                <p class="muted">Customer: ${escapeHtml(t.customer_name)} (${escapeHtml(t.customer_email)}) · SLA: <strong>${escapeHtml(slaText)}</strong></p>
+            </div>
+
+            <div class="ai-box">
+                <strong>AI Advisory Suggestions (For Human Review Only — Not Final)</strong>
+                <ul style="margin:0.5rem 0;">
+                    <li>Predicted Category: <strong>${escapeHtml(ai.predicted_category || "Unavailable")}</strong>
+                        (Confidence: ${ai.confidence !== null && ai.confidence !== undefined ? (Number(ai.confidence) * 100).toFixed(1) + "%" : "N/A"})
+                        ${ai.needs_manual_review ? "<span class='badge warn'>Manual Review Required</span>" : ""}</li>
+                    <li>Suggested Priority: <strong>${escapeHtml(ai.suggested_priority || "N/A")}</strong> (Rule: <code>${escapeHtml(ai.matched_priority_rule || "default")}</code>)</li>
+                    <li>Suggested Department: <strong>${escapeHtml(ai.suggested_department_name || "None")}</strong></li>
+                </ul>
+                <details>
+                    <summary><strong>Similar Historical Complaints (${(detail.similar_complaints || []).length})</strong></summary>
+                    <p class="muted" style="margin:0.3rem 0;">Reference only — similarity does not prove complaints are identical.</p>
+                    <ul>${simHtml}</ul>
+                </details>
+                <details style="margin-top:0.4rem;">
+                    <summary><strong>Recommended KB Articles (${(detail.kb_recommendations || []).length})</strong></summary>
+                    <ul>${kbHtml}</ul>
+                </details>
+            </div>
+
+            <h3>Review, Correct &amp; Assign</h3>
+            <div class="grid-2">
+                <label>Verified Category
+                    <input type="text" id="ag-cat" value="${escapeHtml(t.category || "")}">
+                </label>
+                <label>Verified Priority
+                    <select id="ag-pri">
+                        ${["Critical","High","Medium","Low"].map(p => `<option value="${p}" ${t.priority === p ? "selected" : ""}>${p}</option>`).join("")}
+                    </select>
+                </label>
+                <label>Department
+                    <select id="ag-dept">
+                        <option value="">-- Unassigned --</option>
+                        ${depts.map(d => `<option value="${d.id}" ${Number(t.department_id) === Number(d.id) ? "selected" : ""}>${escapeHtml(d.name)}</option>`).join("")}
+                    </select>
+                </label>
+                <label>Assigned Agent
+                    <select id="ag-agent">
+                        <option value="">-- Unassigned --</option>
+                        ${staff.map(u => `<option value="${u.id}" ${Number(t.assigned_agent_id) === Number(u.id) ? "selected" : ""}>${escapeHtml(u.full_name)} (${escapeHtml(u.role)})</option>`).join("")}
+                    </select>
+                </label>
+                <label>Status
+                    <select id="ag-status">
+                        ${["New","Assigned","In Progress","Waiting for Customer","Escalated","Resolved","Closed"].map(s => `<option value="${s}" ${t.status === s ? "selected" : ""}>${s}</option>`).join("")}
+                    </select>
+                </label>
+            </div>
+            <button type="button" onclick="saveAgentReview(${t.id})">Save Verified Changes</button>
+
+            <h3 style="margin-top:1.25rem;">Responses &amp; Internal Notes</h3>
+            ${respHtml}
+            <textarea id="ag-reply-body" placeholder="Write customer reply or internal note..."></textarea>
+            <div style="display:flex; flex-wrap:wrap; gap:0.5rem; margin-top:0.5rem;">
+                <button type="button" onclick="postAgentResponse(${t.id}, false, false)">Send Customer Reply</button>
+                <button type="button" class="secondary" onclick="postAgentResponse(${t.id}, false, true)">Request More Info</button>
+                <button type="button" class="secondary" onclick="postAgentResponse(${t.id}, true, false)">Add Internal Note</button>
+            </div>
+
+            <div style="margin-top:1.25rem; padding-top:1rem; border-top:1px solid var(--border);">
+                <h3>Resolve Ticket</h3>
+                <textarea id="ag-res-summary" placeholder="Enter resolution summary (included in customer & department emails)...">${escapeHtml(t.resolution_summary || "")}</textarea>
+                <button type="button" onclick="resolveTicket(${t.id})" style="margin-top:0.4rem;">Mark Resolved &amp; Queue Emails</button>
+            </div>
+        `;
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+async function saveAgentReview(ticketId) {
+    try {
+        const deptVal = document.getElementById("ag-dept").value;
+        const agentVal = document.getElementById("ag-agent").value;
+        await apiRequest(`/api/v1/tickets/${ticketId}`, {
+            method: "PATCH",
+            body: JSON.stringify({
+                category: document.getElementById("ag-cat").value,
+                priority: document.getElementById("ag-pri").value,
+                department_id: deptVal ? Number(deptVal) : null,
+                assigned_agent_id: agentVal ? Number(agentVal) : null,
+                status: document.getElementById("ag-status").value,
+                verify_ai: true,
+            }),
+        });
+        showAlert("Ticket updated and AI review recorded.");
+        loadQueue(currentQueue);
+        openAgentTicket(ticketId);
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+async function postAgentResponse(ticketId, isInternal, needsMoreInfo) {
+    const body = document.getElementById("ag-reply-body").value.trim();
+    if (!body) return;
+    try {
+        await apiRequest(`/api/v1/tickets/${ticketId}/responses`, {
+            method: "POST",
+            body: JSON.stringify({ body, is_internal_note: isInternal, needs_more_info: needsMoreInfo }),
+        });
+        showAlert(isInternal ? "Internal note added." : "Reply sent to customer.");
+        openAgentTicket(ticketId);
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+async function resolveTicket(ticketId) {
+    const resolution_summary = document.getElementById("ag-res-summary").value.trim();
+    try {
+        await apiRequest(`/api/v1/tickets/${ticketId}/resolve`, {
+            method: "POST",
+            body: JSON.stringify({ resolution_summary }),
+        });
+        showAlert("Ticket resolved and customer + department emails queued to outbox.");
+        loadQueue(currentQueue);
+        openAgentTicket(ticketId);
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+document.addEventListener("DOMContentLoaded", () => loadQueue("all"));
+</script>
 {% endblock %}

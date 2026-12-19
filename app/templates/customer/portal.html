@@ -1,8 +1,220 @@
 {% extends "base.html" %}
 {% block title %}Customer Portal — QuerySense AI{% endblock %}
 {% block content %}
-<section class="card">
-    <h1>Customer Support Portal</h1>
-    <p>Submit a complaint, track ticket status, browse public KB articles, and submit feedback.</p>
-</section>
+<h1>Customer Self-Service Portal</h1>
+<p class="muted" id="portal-subtitle">Sign in as a customer to submit complaints, track status, upload attachments, reply, and submit feedback.</p>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>Submit a Complaint</h2>
+        <form id="ticket-form">
+            <label>Subject <input type="text" id="t-subject" minlength="3" maxlength="200" required placeholder="Brief summary of your issue"></label>
+            <label>Description <textarea id="t-description" minlength="10" required placeholder="Describe what happened in detail..."></textarea></label>
+            <label>Optional Attachment <small class="muted">(pdf, png, jpg, txt &le; 5MB)</small>
+                <input type="file" id="t-attachment">
+            </label>
+            <button type="submit">Submit Complaint</button>
+        </form>
+        <div id="submit-confirm" class="alert ok hidden" style="margin-top:1rem;"></div>
+    </section>
+
+    <section class="card">
+        <h2>Public Knowledge Base</h2>
+        <div style="display:flex; gap:0.5rem; margin-bottom:0.75rem;">
+            <input type="text" id="kb-tenant" placeholder="Tenant code if signed out (e.g. ACME)">
+            <button type="button" id="load-kb-btn" class="secondary">Load KB</button>
+        </div>
+        <div id="public-kb-list" class="muted">Loading knowledge base...</div>
+    </section>
+</div>
+
+<div class="grid-2">
+    <section class="card">
+        <h2>My Tickets</h2>
+        <div id="my-tickets-list" class="muted">Sign in as a customer to view your tickets.</div>
+    </section>
+
+    <section class="card" id="ticket-detail-card">
+        <h2>Ticket Detail &amp; History</h2>
+        <div id="customer-ticket-detail" class="muted">Select a ticket to inspect status, replies, and history.</div>
+    </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let selectedTicketId = null;
+
+async function loadPublicKB() {
+    const container = document.getElementById("public-kb-list");
+    const tenant = document.getElementById("kb-tenant").value.trim();
+    const qs = tenant ? `?tenant_code=${encodeURIComponent(tenant)}` : "";
+    try {
+        const entries = await apiRequest(`/api/v1/kb/${qs}`);
+        if (!entries.length) {
+            container.innerHTML = "<p class='muted'>No public KB entries found. Enter a tenant code (e.g. ACME) or sign in.</p>";
+            return;
+        }
+        container.innerHTML = entries.map(e => `
+            <div class="list-item">
+                <strong>${escapeHtml(e.title)}</strong> <span class="badge">${escapeHtml(e.category || "General")}</span>
+                <p style="margin:0.4rem 0 0;">${escapeHtml(e.content)}</p>
+            </div>
+        `).join("");
+    } catch (err) { container.textContent = err.message; }
+}
+
+async function loadMyTickets() {
+    const container = document.getElementById("my-tickets-list");
+    try {
+        const tickets = await apiRequest("/api/v1/tickets/");
+        if (!tickets.length) {
+            container.innerHTML = "<p class='muted'>You have not submitted any tickets yet.</p>";
+            return;
+        }
+        container.innerHTML = tickets.map(t => `
+            <div class="list-item" onclick="openCustomerTicket(${t.id})">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>${escapeHtml(t.ticket_code)}</strong>
+                    ${statusBadge(t.status)}
+                </div>
+                <div>${escapeHtml(t.subject)}</div>
+                <div class="muted">Priority: ${escapeHtml(t.priority)} · Category: ${escapeHtml(t.category || "Pending Review")}</div>
+            </div>
+        `).join("");
+    } catch {
+        container.innerHTML = "<p class='muted'>Please <a href='/login'>sign in as a customer</a> to view and submit tickets.</p>";
+    }
+}
+
+async function openCustomerTicket(ticketId) {
+    selectedTicketId = ticketId;
+    const detailEl = document.getElementById("customer-ticket-detail");
+    try {
+        const data = await apiRequest(`/api/v1/tickets/${ticketId}`);
+        const t = data.ticket;
+        const responsesHtml = (data.responses || []).map(r => `
+            <div class="note-public">
+                <strong>${escapeHtml(r.author_name)}</strong> <span class="muted">(${escapeHtml(r.created_at)})</span>
+                <div>${escapeHtml(r.body)}</div>
+            </div>
+        `).join("") || "<p class='muted'>No replies yet.</p>";
+
+        const attHtml = (data.attachments || []).map(a => `
+            <li><a href="/api/v1/tickets/attachments/${a.id}">${escapeHtml(a.original_filename)}</a> (${a.size_bytes} bytes)</li>
+        `).join("");
+
+        const historyHtml = (data.history || []).map(h => `
+            <li><code>${escapeHtml(h.field_name)}</code>: ${escapeHtml(h.old_value || "-")} &rarr; <strong>${escapeHtml(h.new_value || "-")}</strong> <span class="muted">(${escapeHtml(h.created_at)})</span></li>
+        `).join("");
+
+        const reopenHtml = t.status === "Resolved" ? `
+            <div style="margin-top:1rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+                <h3>Need More Help? Request Reopen</h3>
+                <input type="text" id="reopen-reason" placeholder="Reason for reopening...">
+                <button type="button" class="secondary small" onclick="requestReopen(${t.id})" style="margin-top:0.4rem;">Reopen Ticket</button>
+            </div>` : "";
+
+        const feedbackHtml = (t.status === "Resolved" || t.status === "Closed") ? `
+            <div id="feedback" style="margin-top:1rem; padding-top:0.75rem; border-top:1px solid var(--border);">
+                <h3>Rate Support Experience</h3>
+                ${data.feedback ? `<p class="badge ok">Submitted: ${data.feedback.rating}/5 — ${escapeHtml(data.feedback.comments || "")}</p>` : `
+                <label>Rating (1-5)
+                    <select id="fb-rating"><option value="5">5 - Excellent</option><option value="4">4 - Good</option><option value="3">3 - Average</option><option value="2">2 - Poor</option><option value="1">1 - Very Poor</option></select>
+                </label>
+                <label>Comments <input type="text" id="fb-comments" placeholder="Optional feedback"></label>
+                <button type="button" onclick="sendFeedback(${t.id})">Submit Feedback</button>`}
+            </div>` : "";
+
+        detailEl.innerHTML = `
+            <div style="display:flex; justify-content:space-between;">
+                <strong>${escapeHtml(t.ticket_code)}</strong> ${statusBadge(t.status)}
+            </div>
+            <h3>${escapeHtml(t.subject)}</h3>
+            <p>${escapeHtml(t.description)}</p>
+            <p class="muted">Department: ${escapeHtml(t.department_name || "Pending")} · Priority: ${escapeHtml(t.priority)} · Category: ${escapeHtml(t.category || "Pending")}</p>
+            ${t.resolution_summary ? `<div class="alert ok"><strong>Resolution Summary:</strong> ${escapeHtml(t.resolution_summary)}</div>` : ""}
+            <h4>Attachments</h4>
+            <ul>${attHtml || "<li class='muted'>None</li>"}</ul>
+            <h4>Conversation</h4>
+            ${responsesHtml}
+            <div style="margin-top:0.75rem;">
+                <textarea id="cust-reply-body" placeholder="Write a reply..."></textarea>
+                <button type="button" onclick="sendCustomerReply(${t.id})">Send Reply</button>
+            </div>
+            ${reopenHtml}
+            ${feedbackHtml}
+            <h4 style="margin-top:1rem;">History</h4>
+            <ul>${historyHtml}</ul>
+        `;
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+async function sendCustomerReply(ticketId) {
+    const body = document.getElementById("cust-reply-body").value.trim();
+    if (!body) return;
+    try {
+        await apiRequest(`/api/v1/tickets/${ticketId}/responses`, { method: "POST", body: JSON.stringify({ body }) });
+        showAlert("Reply sent.");
+        openCustomerTicket(ticketId);
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+async function requestReopen(ticketId) {
+    try {
+        await apiRequest(`/api/v1/tickets/${ticketId}/reopen`, {
+            method: "POST",
+            body: JSON.stringify({ reason: document.getElementById("reopen-reason").value }),
+        });
+        showAlert("Ticket reopened.");
+        loadMyTickets();
+        openCustomerTicket(ticketId);
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+async function sendFeedback(ticketId) {
+    try {
+        await apiRequest(`/api/v1/tickets/${ticketId}/feedback`, {
+            method: "POST",
+            body: JSON.stringify({
+                rating: Number(document.getElementById("fb-rating").value),
+                comments: document.getElementById("fb-comments").value,
+            }),
+        });
+        showAlert("Thank you for your feedback!");
+        openCustomerTicket(ticketId);
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+document.getElementById("ticket-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+        const created = await apiRequest("/api/v1/tickets/", {
+            method: "POST",
+            body: JSON.stringify({
+                subject: document.getElementById("t-subject").value,
+                description: document.getElementById("t-description").value,
+            }),
+        });
+        const fileInput = document.getElementById("t-attachment");
+        if (fileInput.files.length > 0) {
+            const fd = new FormData();
+            fd.append("file", fileInput.files[0]);
+            await apiRequest(`/api/v1/tickets/${created.ticket.id}/attachments`, { method: "POST", body: fd });
+        }
+        const box = document.getElementById("submit-confirm");
+        box.textContent = `Complaint submitted! Your Ticket ID is ${created.ticket.ticket_code}.`;
+        box.classList.remove("hidden");
+        e.target.reset();
+        loadMyTickets();
+        openCustomerTicket(created.ticket.id);
+    } catch (err) { showAlert(err.message, "err"); }
+});
+
+document.getElementById("load-kb-btn").addEventListener("click", loadPublicKB);
+document.addEventListener("DOMContentLoaded", () => {
+    loadMyTickets();
+    loadPublicKB();
+});
+</script>
 {% endblock %}

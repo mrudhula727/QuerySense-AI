@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Platform Super Admin — QuerySense AI{% endblock %}
+{% block content %}
+<section class="card">
+    <h1>Platform Super Administrator Console</h1>
+    <p class="muted">Activate or suspend registered company workspaces. Private complaint contents remain inaccessible (SRS FR-1.9).</p>
+    <div id="platform-companies-list" class="muted">Loading companies...</div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadPlatformCompanies() {
+    const el = document.getElementById("platform-companies-list");
+    try {
+        const companies = await apiRequest("/api/v1/companies/platform");
+        el.innerHTML = `<table><tr><th>Tenant Code</th><th>Company Name</th><th>Users</th><th>Tickets</th><th>Status</th><th>Action</th></tr>` +
+            companies.map(c => {
+                const next = c.status === "active" ? "suspended" : "active";
+                return `<tr>
+                    <td><code>${escapeHtml(c.tenant_code)}</code></td>
+                    <td>${escapeHtml(c.name)}</td>
+                    <td>${c.user_count}</td>
+                    <td>${c.ticket_count}</td>
+                    <td>${statusBadge(c.status)}</td>
+                    <td><button class="small ${c.status === "active" ? "danger" : ""}" onclick="toggleCompany(${c.id}, '${next}')">${c.status === "active" ? "Suspend" : "Activate"}</button></td>
+                </tr>`;
+            }).join("") + `</table>`;
+    } catch (err) {
+        el.innerHTML = `<p class="muted">${escapeHtml(err.message)} — <a href="/login">Sign in as Platform Super Admin</a>.</p>`;
+    }
+}
+
+async function toggleCompany(id, status) {
+    try {
+        await apiRequest(`/api/v1/companies/platform/${id}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status }),
+        });
+        showAlert(`Company status updated to ${status}.`);
+        loadPlatformCompanies();
+    } catch (err) { showAlert(err.message, "err"); }
+}
+
+document.addEventListener("DOMContentLoaded", loadPlatformCompanies);
+</script>
+{% endblock %}

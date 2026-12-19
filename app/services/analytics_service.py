@@ -1,4 +1,4 @@
-"""Analytics and CSV export service computed from MySQL records (SRS FR-9.1 to FR-9.6)."""
+"""Analytics and CSV export service computed from PostgreSQL records (SRS FR-9.1 to FR-9.6)."""
 
 import csv
 import io

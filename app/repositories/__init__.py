@@ -1,1 +1,1 @@
-"""Tenant-aware MySQL repositories package."""
+"""Tenant-aware PostgreSQL repositories package."""
